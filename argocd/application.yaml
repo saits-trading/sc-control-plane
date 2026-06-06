@@ -1,0 +1,24 @@
+# sc-control-plane ArgoCD Application — registered in sc-appconfigs in a
+# follow-up PR. Lives here so this repo carries the canonical Application
+# spec that operators paste into sc-appconfigs when they pull in this
+# service.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sc-control-plane
+  namespace: argocd
+spec:
+  project: saits-platform
+  source:
+    repoURL: https://github.com/saits-trading/sc-control-plane.git
+    targetRevision: main
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: saits-platform
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false  # saits-platform already exists post-bootstrap
