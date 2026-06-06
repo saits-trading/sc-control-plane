@@ -1,0 +1,100 @@
+# sc-control-plane Deployment — single-replica (no leader election yet; tenant
+# create is rare and idempotent so a brief outage during rollouts is acceptable).
+# Phase-1 will move to a Deployment + leader-election sidecar (k8s lease).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sc-control-plane
+  namespace: saits-platform
+  labels:
+    app.kubernetes.io/name: sc-control-plane
+    app.kubernetes.io/component: controller
+    saits.cloud/role: sc-control-plane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sc-control-plane
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sc-control-plane
+        saits.cloud/role: sc-control-plane
+        # Vault Agent injection wires the per-tenant AppRole secret_id mint
+        # endpoint without baking the token into the image.
+      annotations:
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: "sc-control-plane"
+    spec:
+      serviceAccountName: sc-control-plane
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sc-control-plane
+          image: ghcr.io/saits-trading/sc-control-plane:0.1.0
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: SC_CP_APPLY
+              value: "false"  # Phase-0 — flip to true after smoke against staging
+            - name: SC_CP_RENDER_ROOT
+              value: /tmp/sc-cp-render
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: render-tmp
+              mountPath: /tmp/sc-cp-render
+      volumes:
+        - name: render-tmp
+          emptyDir:
+            sizeLimit: 100Mi
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sc-control-plane
+  namespace: saits-platform
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sc-control-plane
+  namespace: saits-platform
+  labels:
+    app.kubernetes.io/name: sc-control-plane
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: sc-control-plane
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

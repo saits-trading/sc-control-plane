@@ -1,0 +1,34 @@
+# sc-control-plane ClusterRole — needs cluster-wide namespace + Cilium CNP
+# create/patch since tenant namespaces are scattered cluster-wide. Scoped
+# tightly: ONLY the resources we actually template, no wildcards.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sc-control-plane
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["create", "get", "list", "patch", "update"]
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumnetworkpolicies"]
+    verbs: ["create", "get", "list", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    # Used to patch the sc-appconfigs tenant ApplicationSet ConfigMap when
+    # we add a generator entry. Restricted by namespace at apply time
+    # via the ConfigMap name match; reviewer should verify Phase-1 apply
+    # call passes namespace=saits-platform explicitly.
+    verbs: ["get", "patch", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sc-control-plane
+subjects:
+  - kind: ServiceAccount
+    name: sc-control-plane
+    namespace: saits-platform
+roleRef:
+  kind: ClusterRole
+  name: sc-control-plane
+  apiGroup: rbac.authorization.k8s.io
